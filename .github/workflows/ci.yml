@@ -14,8 +14,8 @@ jobs:
 
     steps:
       # Step 1: Checkout repository
-      - name: Checkout Code # clone the code 
-        uses: actions/checkout@v4
+      - name: Checkout Code 
+        uses: actions/checkout@v6
 
       # Step 2: Setup nodejs
       - name: Setup Node.js
