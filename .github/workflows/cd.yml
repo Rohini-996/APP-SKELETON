@@ -1,0 +1,100 @@
+name: Deploy to EC2
+
+on:
+  workflow_run:
+    workflows:
+      - CI - Build & Push
+    types:
+      - completed
+    branches:
+      - feature/devops-setup
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head.repository.full_name == github.repository
+
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Configure SSH
+      - name: Configure SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      # Step 2: Login to Docker Hub on EC2
+      - name: Login to Docker Hub
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | ssh \
+            -i ~/.ssh/deploy_key \
+            $EC2_USER@$EC2_HOST \
+            "docker login -u '$DOCKERHUB_USERNAME' --password-stdin"
+
+      # Step 3: Pull and deploy Docker image
+      - name: Deploy Application
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          APP_VERSION: ${{ github.event.workflow_run.head_sha }}
+          DEPLOYMENT_ID: ${{ github.run_id }}
+        run: |
+          ssh -i ~/.ssh/deploy_key $EC2_USER@$EC2_HOST \
+            "APP_VERSION='$APP_VERSION' DOCKERHUB_USERNAME='$DOCKERHUB_USERNAME' DEPLOYMENT_ID='$DEPLOYMENT_ID' bash -s" <<'EOF'
+
+            set -e
+
+            # Identify Docker image
+            IMAGE="$DOCKERHUB_USERNAME/app-skeleton:$APP_VERSION"
+
+            # Pull image from Docker Hub
+            docker pull "$IMAGE"
+
+            # Logout from Docker Hub
+            docker logout || true
+
+            # Remove previous container
+            docker rm -f app-skeleton || true
+
+            # Start new container
+            docker run -d \
+              --name app-skeleton \
+              --restart unless-stopped \
+              -p 3000:3000 \
+              -e APP_ENV=development \
+              -e APP_VERSION="$APP_VERSION" \
+              -e APP_REGION=aws \
+              -e INSTANCE_ID=$(hostname) \
+              -e DEPLOYMENT_ID="$DEPLOYMENT_ID" \
+              -e LOG_LEVEL=info \
+              -e PORT=3000 \
+              "$IMAGE"
+
+          EOF
+
+      # Step 4: Verify deployment
+      - name: Verify Deployment
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key $EC2_USER@$EC2_HOST '
+            sleep 5
+            curl --fail http://localhost:3000/api/health
+            curl --fail http://localhost:3000/api/ready
+          '
