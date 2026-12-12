@@ -1,4 +1,13 @@
 services:
+  app-skeleton:
+    build: .
+    container_name: app-skeleton
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    networks:
+      - monitoring
+
   prometheus:
     image: prom/prometheus:v2.55.1
     container_name: prometheus
@@ -6,31 +15,35 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
-      - "storage.tsdb.retention_time=7d"
+      - "--storage.tsdb.retention.time=7d"
 
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
-      - "http://18.209.69.134/:9090"
+      - "9090:9090"
     depends_on:
       - cadvisor
     mem_limit: 256m
+    networks:
+      - monitoring
 
   grafana:
     image: grafana/grafana:11.4.0
     container_name: grafana
     restart: unless-stopped
-    enviornment:
+    environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
     volumes:
       - grafana_data:/var/lib/grafana
     ports:
-      - "http://18.209.69.134/:3001:3000"
+      - "3001:3000"
     depends_on:
       - prometheus
     mem_limit: 512m
+    networks:
+      - monitoring
 
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:v0.49.1
@@ -46,8 +59,13 @@ services:
       - /var/lib/docker:/var/lib/docker:ro
       - /dev/disk:/dev/disk:ro
     ports:
-      - "http://18.209.69.134/:8080:8080"
+      - "8080:8080"
     mem_limit: 256m
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
 
 volumes:
   prometheus_data:
