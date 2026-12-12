@@ -3,11 +3,17 @@ import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+// 1. WHERE: Top-level imports | WHY: Load Prometheus client using ESM syntax
+import client from "prom-client";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const publicRoot = resolve(root, "public");
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 const version = process.env.APP_VERSION ?? "0.1.0";
+
+// 2. WHERE: Global scope before createServer | WHY: Create a single registry & start collecting Node CPU/RAM/event-loop metrics in the background
+const register = new client.Registry();
+client.collectDefaultMetrics({ register });
 
 const config = {
   name: process.env.APP_NAME ?? "Ops Starter",
@@ -106,6 +112,20 @@ const server = createServer(async (request, response) => {
         deploymentId: config.deploymentId !== "not-configured",
       },
     });
+  } else if (pathname === "/metrics") {
+    // 3. WHERE: Before the final `else` block | WHY: Intercept /metrics before serveStatic() looks for a public/metrics file and throws 404
+    try {
+      const metrics = await register.metrics();
+      response.writeHead(200, {
+        "content-type": register.contentType,
+        "cache-control": "no-store",
+      });
+      response.end(metrics);
+    } catch (err) {
+      status = 500;
+      response.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+      response.end(err.message);
+    }
   } else {
     status = await serveStatic(pathname, response);
   }
