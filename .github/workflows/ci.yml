@@ -1,9 +1,16 @@
 name: CI - Build & Push
 
 on:
-  push:
-    branches:
-      - feature/**
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target Env"
+        required: true
+        default: dev
+        type: choice
+        options:
+          - dev
+          - stg
 
 permissions:
   contents: read
