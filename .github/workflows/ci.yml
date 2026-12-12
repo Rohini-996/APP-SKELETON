@@ -63,12 +63,12 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           docker build \
-            -t $DOCKERHUB_USERNAME/app-skeleton:$GITHUB_SHA .
+            -t $DOCKERHUB_USERNAME/app-skeleton:${GITHUB_SHA::7} .
 
       # Step 7: Push Docker image
       - name: Push Docker Image
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          docker push $DOCKERHUB_USERNAME/app-skeleton:$GITHUB_SHA
+          docker push $DOCKERHUB_USERNAME/app-skeleton:${GITHUB_SHA::7}
 
